@@ -31,7 +31,8 @@ def main():
                  'decoder-epoch-12-avg-2-chunk-16-left-64.onnx',
                  'joiner-epoch-12-avg-2-chunk-16-left-64.int8.onnx','tokens.txt'):
         shutil.copy2(vendor/MODEL/name,model/name)
-    (model/'wake.txt').write_text('d òu b āo d òu b āo #0.05 @豆包豆包\n')
+    (model/'wake.txt').write_text(
+        'd òu b āo d òu b āo :12.0 #0.02 @豆包豆包\n')
     report={'runtime':'k2-fsa/sherpa-onnx v1.13.5','model':MODEL,
             'files':{str(p.relative_to(out)):hashlib.sha256(p.read_bytes()).hexdigest()
                      for p in out.rglob('*') if p.is_file() and p.name!='manifest.json'}}

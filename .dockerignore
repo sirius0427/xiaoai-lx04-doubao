@@ -9,6 +9,12 @@
 !session_policy.py
 !screen_text.py
 !healthcheck.py
+!actions.py
+!assist.py
+!ha.py
+!device.py
+!music.py
+!music_http.py
 !LICENSE
 !THIRD_PARTY_NOTICES.md
 !licenses/

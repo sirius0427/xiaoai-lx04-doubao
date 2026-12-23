@@ -7,8 +7,6 @@ import android.os.SystemClock;
 import android.util.Log;
 
 /** Foreground-service local wake -> conversation -> standby loop. */
-
-/** Foreground-service local wake -> conversation -> standby loop. */
 public final class WakeEndpoint {
     /** 60 ms chirp: instant evidence that the wake word landed. */
     private static void cue() {
@@ -28,7 +26,7 @@ public final class WakeEndpoint {
         int min=AudioRecord.getMinBufferSize(16000,AudioFormat.CHANNEL_IN_STEREO,AudioFormat.ENCODING_PCM_16BIT);
         AudioRecord capture=new AudioRecord(MediaRecorder.AudioSource.MIC,16000,
             AudioFormat.CHANNEL_IN_STEREO,AudioFormat.ENCODING_PCM_16BIT,Math.max(min,32000));
-        double previousInput=0,previousOutput=0,alpha=Math.exp(-2*Math.PI*60/16000);
+        double previousInput=0,previousOutput=0,alpha=Math.exp(-2*Math.PI*60/16000),agcGain=12;
         try {
             if(capture.getState()!=AudioRecord.STATE_INITIALIZED) throw new IllegalStateException("Standby microphone unavailable");
             capture.startRecording();
@@ -42,25 +40,38 @@ public final class WakeEndpoint {
                 int count=capture.read(stereo,0,stereo.length,AudioRecord.READ_NON_BLOCKING);
                 if(count<0 || count%2!=0) throw new IllegalStateException("Standby capture failed");
                 if(count==0) { SystemClock.sleep(5);continue; }
-                // Silence gate: skip inference when nobody is speaking, which keeps
-                // the wake engine from holding a core all day on this CPU.
+                // Silence gate: feed 500 ms of silence so the decoder flushes any
+                // partial keyword, then skip inference until speech returns. Do NOT
+                // reset the stream on short pauses: natural pauses inside “豆包豆包”
+                // otherwise drop the first word before the second arrives.
                 double energy=0;for(int i=0;i<count;i++){double v=stereo[i];energy+=v*v;}
                 energy/=count;
-                if(energy<400) {
-                    if(quiet<3){quiet++;}
-                    if(quiet>=3) continue;
-                } else if(quiet>=3) {engine.reset();quiet=0;}
-                float[] mono=new float[count/2];
-                for(int i=0;i<mono.length;i++) {
-                    double sample=stereo[2*i];
-                    double filtered=alpha*(previousOutput+sample-previousInput);
-                    previousInput=sample;previousOutput=filtered;
-                    mono[i]=(float)(Math.max(-32768,Math.min(32767,filtered*12))/32768.0);
-                }
-                boolean detected=engine.feed(mono);
-                if(detected) {
-                    Log.i("DoubaoTiming","wake_hit="+SystemClock.elapsedRealtime());
-                    UiBridge.state("connecting",true,true);cue();return true;
+                boolean quietChunk=energy<80;
+                if(quietChunk) quiet++; else quiet=0;
+                if(!(quietChunk && quiet>=25)) {
+                    float[] mono=new float[count/2];
+                    double[] filtered=new double[mono.length];
+                    double sumSquares=0;
+                    for(int i=0;i<mono.length;i++) {
+                        double sample=stereo[2*i];
+                        double f=alpha*(previousOutput+sample-previousInput);
+                        previousInput=sample;previousOutput=f;
+                        filtered[i]=f;sumSquares+=f*f;
+                    }
+                    double rms=Math.sqrt(sumSquares/mono.length);
+                    if(rms>60) {
+                        double desired=Math.max(1.0,Math.min(80.0,5000.0/rms));
+                        agcGain+=(desired-agcGain)*0.8;
+                    }
+                    for(int i=0;i<mono.length;i++) {
+                        double scaled=filtered[i]*agcGain;
+                        mono[i]=(float)(Math.max(-32768,Math.min(32767,scaled))/32768.0);
+                    }
+                    boolean detected=engine.feed(mono);
+                    if(detected) {
+                        Log.i("DoubaoTiming","wake_hit="+SystemClock.elapsedRealtime());
+                        UiBridge.state("connecting",true,true);cue();return true;
+                    }
                 }
             }
             return false;

@@ -34,7 +34,8 @@ public final class VoiceService extends Service {
                     File model=new File(getFilesDir(),"model");model.mkdirs();
                     for(String name:getAssets().list("model")) {
                         File target=new File(model,name);
-                        if(target.exists())continue;
+                        // wake.txt is tiny and tuning changes often; refresh it every start.
+                        if(target.exists() && !"wake.txt".equals(name))continue;
                         File temporary=new File(model,name+".tmp");
                         try(InputStream in=getAssets().open("model/"+name);FileOutputStream out=new FileOutputStream(temporary)) {
                             byte[] buffer=new byte[16384];int n;
